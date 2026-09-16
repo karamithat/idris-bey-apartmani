@@ -23,6 +23,7 @@ import {
   Printer,
   Calendar,
   Droplets,
+  Car,
 } from "lucide-react";
 import { initializeApp } from "firebase/app";
 import {
@@ -86,6 +87,13 @@ const ApartmentManagement = () => {
   const [newResident, setNewResident] = useState("");
   const [showResidentModal, setShowResidentModal] = useState(false);
   const [apartmentsLoading, setApartmentsLoading] = useState(true);
+
+  // Araç Plakası State'leri (bir dairenin birden fazla aracı olabilir)
+  const [vehicles, setVehicles] = useState({});
+  const [vehiclesLoading, setVehiclesLoading] = useState(true);
+  const [newPlate, setNewPlate] = useState("");
+  const [selectedVehicleApartment, setSelectedVehicleApartment] =
+    useState(null);
 
   // Aidat State'leri
   const [aidatPayments, setAidatPayments] = useState({});
@@ -223,6 +231,27 @@ const ApartmentManagement = () => {
       (error) => {
         console.error("Daire verileri alınırken hata:", error);
         setApartmentsLoading(false);
+      },
+    );
+
+    return () => unsubscribe();
+  }, []);
+
+  // Firebase'den araç plakalarını dinle
+  useEffect(() => {
+    const unsubscribe = onSnapshot(
+      doc(db, "vehicles", "plates"),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          setVehicles(docSnap.data());
+        } else {
+          setVehicles({});
+        }
+        setVehiclesLoading(false);
+      },
+      (error) => {
+        console.error("Araç verileri alınırken hata:", error);
+        setVehiclesLoading(false);
       },
     );
 
@@ -482,6 +511,66 @@ const ApartmentManagement = () => {
     }
   };
 
+  // Araç plakası ekle (SADECE ADMIN) - bir dairenin birden fazla aracı olabilir
+  const handleAddVehicle = async () => {
+    if (user?.role !== "admin") return;
+
+    if (!selectedVehicleApartment || !newPlate.trim()) {
+      showNotification("Lütfen daire seçin ve plaka girin!", "warning");
+      return;
+    }
+
+    // Plakayı düzenli formata çevir: büyük harf, fazla boşlukları temizle
+    const plate = newPlate.trim().toUpperCase().replace(/\s+/g, " ");
+    const currentPlates = vehicles[selectedVehicleApartment] || [];
+
+    if (currentPlates.includes(plate)) {
+      showNotification("Bu plaka bu daireye zaten kayıtlı!", "warning");
+      return;
+    }
+
+    try {
+      const updatedVehicles = {
+        ...vehicles,
+        [selectedVehicleApartment]: [...currentPlates, plate],
+      };
+
+      await setDoc(doc(db, "vehicles", "plates"), updatedVehicles);
+
+      setNewPlate("");
+      showNotification("Araç plakası başarıyla eklendi!", "success");
+    } catch (error) {
+      console.error("Araç eklenirken hata:", error);
+      showNotification("Araç eklenirken bir hata oluştu!", "error");
+    }
+  };
+
+  // Araç plakası sil (SADECE ADMIN)
+  const handleRemoveVehicle = async (aptKey, plateIndex) => {
+    if (user?.role !== "admin") return;
+
+    const shouldDelete = window.confirm(
+      "Bu araç plakasını silmek istediğinizden emin misiniz?",
+    );
+    if (!shouldDelete) return;
+
+    try {
+      const updatedPlates = (vehicles[aptKey] || []).filter(
+        (_, i) => i !== plateIndex,
+      );
+      const updatedVehicles = {
+        ...vehicles,
+        [aptKey]: updatedPlates,
+      };
+
+      await setDoc(doc(db, "vehicles", "plates"), updatedVehicles);
+      showNotification("Araç plakası silindi!", "success");
+    } catch (error) {
+      console.error("Araç silinirken hata:", error);
+      showNotification("Araç silinirken bir hata oluştu!", "error");
+    }
+  };
+
   // Aidat ödeme kaydet (Yönetici dairesi hariç)
   const handleAidatPayment = async (daireKey, paid) => {
     if (!user?.role === "admin") return;
@@ -624,8 +713,9 @@ const ApartmentManagement = () => {
     (r) => r.length > 0,
   ).length;
   const emptyApartments = totalApartments - occupiedApartments;
+  const totalVehicles = Object.values(vehicles).flat().length;
 
-  if (loading || apartmentsLoading || hidroforLoading) {
+  if (loading || apartmentsLoading || hidroforLoading || vehiclesLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center">
         <div className="text-center">
@@ -995,6 +1085,10 @@ const ApartmentManagement = () => {
                 <div className="flex justify-between items-center p-2 bg-purple-50 rounded text-sm">
                   <span>Boş Daire</span>
                   <span className="font-semibold">{emptyApartments}</span>
+                </div>
+                <div className="flex justify-between items-center p-2 bg-slate-100 rounded text-sm">
+                  <span>Toplam Araç</span>
+                  <span className="font-semibold">{totalVehicles}</span>
                 </div>
               </div>
             </div>
@@ -1494,8 +1588,61 @@ const ApartmentManagement = () => {
               </div>
             )}
 
+            {/* Admin için Araç Plakası Ekleme Paneli */}
+            {user?.role === "admin" && (
+              <div className="bg-white rounded-lg shadow-md p-6 mb-6">
+                <h2 className="text-lg font-semibold text-gray-700 mb-1 flex items-center">
+                  <Car className="h-5 w-5 mr-2" />
+                  Araç Plakası Ekle
+                </h2>
+                <p className="text-xs text-gray-500 mb-3">
+                  Bir dairenin birden fazla aracı olabilir.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+                  <select
+                    value={selectedVehicleApartment || ""}
+                    onChange={(e) =>
+                      setSelectedVehicleApartment(e.target.value)
+                    }
+                    className="w-full sm:w-auto px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-indigo-500 focus:outline-none text-sm sm:text-base"
+                  >
+                    <option value="">Daire Seçin</option>
+                    {[...Array(7)].map((_, floorIdx) => {
+                      const floor = 7 - floorIdx;
+                      const aptCount = floorConfig[floor - 1];
+                      return [...Array(aptCount)].map((_, aptIdx) => (
+                        <option
+                          key={`${floor}-${aptIdx + 1}`}
+                          value={`${floor}-${aptIdx + 1}`}
+                        >
+                          {getFloorLabel(floor)} - Daire{" "}
+                          {getDaireNo(floor, aptIdx + 1)}
+                        </option>
+                      ));
+                    })}
+                  </select>
+                  <input
+                    type="text"
+                    value={newPlate}
+                    onChange={(e) => setNewPlate(e.target.value.toUpperCase())}
+                    onKeyPress={(e) => e.key === "Enter" && handleAddVehicle()}
+                    placeholder="Plaka (örn: 35 ABC 123)"
+                    className="w-full sm:flex-1 sm:min-w-48 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-indigo-500 focus:outline-none text-sm sm:text-base uppercase tracking-wide"
+                  />
+                  <button
+                    onClick={handleAddVehicle}
+                    disabled={!selectedVehicleApartment || !newPlate.trim()}
+                    className="w-full sm:w-auto px-6 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center justify-center"
+                  >
+                    <PlusCircle className="h-4 w-4 mr-2" />
+                    Ekle
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Apartman Bilgileri */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-6">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4 mb-6">
               <div className="bg-white rounded-lg shadow-md p-3 sm:p-4 border-l-4 border-indigo-500">
                 <div className="flex items-center">
                   <Building2 className="h-6 w-6 sm:h-8 sm:w-8 text-indigo-500 mr-2 sm:mr-3 flex-shrink-0" />
@@ -1548,6 +1695,19 @@ const ApartmentManagement = () => {
                   </div>
                 </div>
               </div>
+              <div className="bg-white rounded-lg shadow-md p-3 sm:p-4 border-l-4 border-blue-500">
+                <div className="flex items-center">
+                  <Car className="h-6 w-6 sm:h-8 sm:w-8 text-blue-500 mr-2 sm:mr-3 flex-shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm text-gray-500 truncate">
+                      Toplam Araç
+                    </p>
+                    <p className="text-lg sm:text-2xl font-bold text-gray-900">
+                      {totalVehicles}
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Doluluk Göstergesi Açıklaması */}
@@ -1562,6 +1722,12 @@ const ApartmentManagement = () => {
                 <span className="w-3 h-3 rounded-full bg-gray-300 inline-block"></span>
                 <span className="text-xs sm:text-sm text-gray-600">
                   Boş Daire
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded bg-slate-800 inline-block"></span>
+                <span className="text-xs sm:text-sm text-gray-600">
+                  Araç Plakası
                 </span>
               </div>
             </div>
@@ -1605,6 +1771,7 @@ const ApartmentManagement = () => {
                         {[...Array(apartmentCount)].map((_, aptIdx) => {
                           const aptKey = `${floor}-${aptIdx + 1}`;
                           const residents = apartments[aptKey] || [];
+                          const aptPlates = vehicles[aptKey] || [];
                           const isOccupied = residents.length > 0;
                           const isSelected = selectedApartment === aptKey;
                           const daireNo = getDaireNo(floor, aptIdx + 1);
@@ -1682,6 +1849,36 @@ const ApartmentManagement = () => {
                                   ))
                                 )}
                               </div>
+
+                              {/* Araç Plakaları */}
+                              {aptPlates.length > 0 && (
+                                <div className="mt-1 space-y-0.5">
+                                  {aptPlates.map((plate, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="flex items-center justify-between bg-slate-800 text-white rounded px-1 sm:px-1.5 py-0.5 border border-slate-900 group"
+                                    >
+                                      <span
+                                        className="text-[9px] sm:text-[10px] font-mono font-bold tracking-wider truncate"
+                                        title={plate}
+                                      >
+                                        🚗 {plate}
+                                      </span>
+                                      {user?.role === "admin" && (
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleRemoveVehicle(aptKey, idx);
+                                          }}
+                                          className="text-red-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity ml-1 flex-shrink-0"
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -1740,13 +1937,80 @@ const ApartmentManagement = () => {
               )}
             </div>
 
+            {/* Araç Plakası Listesi */}
+            <div className="mt-6 bg-white rounded-lg shadow-md p-4 sm:p-6">
+              <h3 className="font-semibold text-gray-700 mb-4 flex items-center">
+                <Car className="h-5 w-5 mr-2 flex-shrink-0" />
+                Araç Plakaları
+                <span className="ml-2 text-xs font-normal text-gray-500">
+                  ({totalVehicles} araç)
+                </span>
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {Object.entries(vehicles)
+                  .filter(([_, plates]) => plates && plates.length > 0)
+                  .sort((a, b) => {
+                    const [floorA, aptA] = a[0].split("-").map(Number);
+                    const [floorB, aptB] = b[0].split("-").map(Number);
+                    return getDaireNo(floorA, aptA) - getDaireNo(floorB, aptB);
+                  })
+                  .map(([key, plates]) => {
+                    const [floor, apt] = key.split("-").map(Number);
+                    const daireNo = getDaireNo(floor, apt);
+                    const residents = apartments[key] || [];
+
+                    return (
+                      <div
+                        key={key}
+                        className="bg-gray-50 rounded-lg px-3 py-2 border"
+                      >
+                        <div className="flex items-center gap-2 mb-1.5">
+                          <span className="font-medium text-indigo-600 whitespace-nowrap">
+                            D.{daireNo}
+                          </span>
+                          {residents.length > 0 && (
+                            <span className="text-xs text-gray-500 truncate">
+                              {residents.join(", ")}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {plates.map((plate, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 bg-slate-800 text-white text-xs font-mono font-bold tracking-wider rounded px-2 py-1 border border-slate-900"
+                            >
+                              {plate}
+                              {user?.role === "admin" && (
+                                <button
+                                  onClick={() => handleRemoveVehicle(key, idx)}
+                                  className="text-red-300 hover:text-red-500 transition-colors"
+                                  title="Plakayı sil"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+              {totalVehicles === 0 && (
+                <p className="text-center text-gray-500 py-4">
+                  Henüz kayıtlı araç bulunmuyor.
+                </p>
+              )}
+            </div>
+
             {/* Bilgi Notu */}
             {!user && (
               <div className="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
                 <p className="text-sm text-blue-700 flex items-center">
                   <Info className="h-4 w-4 mr-2" />
-                  Sakin eklemek veya silmek için yönetici girişi yapmanız
-                  gerekmektedir.
+                  Sakin veya araç plakası eklemek/silmek için yönetici girişi
+                  yapmanız gerekmektedir.
                 </p>
               </div>
             )}
