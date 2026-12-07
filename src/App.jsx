@@ -1,3 +1,5 @@
+import Overview from "./Overview";
+import { LayoutDashboard } from "lucide-react";
 import React, { useState, useEffect } from "react";
 import {
   PlusCircle,
@@ -54,6 +56,8 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
+const floorConfig = [2, 4, 4, 4, 4, 4, 2];
+
 const ApartmentManagement = () => {
   const [user, setUser] = useState(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -65,6 +69,8 @@ const ApartmentManagement = () => {
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [financeError, setFinanceError] = useState(false);
+  const [duesState, setDuesState] = useState("loading");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(null);
@@ -81,11 +87,10 @@ const ApartmentManagement = () => {
   const [searchTerm, setSearchTerm] = useState("");
 
   // Kat Planı State'leri
-  const [activeTab, setActiveTab] = useState("transactions");
+  const [activeTab, setActiveTab] = useState("overview");
   const [apartments, setApartments] = useState({});
   const [selectedApartment, setSelectedApartment] = useState(null);
   const [newResident, setNewResident] = useState("");
-  const [showResidentModal, setShowResidentModal] = useState(false);
   const [apartmentsLoading, setApartmentsLoading] = useState(true);
 
   // Araç Plakası State'leri (bir dairenin birden fazla aracı olabilir)
@@ -123,7 +128,7 @@ const ApartmentManagement = () => {
   // Yazdırma State'i (hangi bölüm yazdırılacak)
   const [printTarget, setPrintTarget] = useState(null);
 
-  const floorConfig = [2, 4, 4, 4, 4, 4, 2];
+
 
   const getDaireNo = (floor, apt) => {
     let daireNo = 0;
@@ -201,6 +206,7 @@ const ApartmentManagement = () => {
         setLoading(false);
       },
       (error) => {
+        setFinanceError(true);
         console.error("Veriler alınırken hata:", error);
         setLoading(false);
       },
@@ -268,8 +274,10 @@ const ApartmentManagement = () => {
         } else {
           setAidatPayments({});
         }
+        setDuesState("ready");
       },
       (error) => {
+        setDuesState("error");
         console.error("Aidat verileri alınırken hata:", error);
       },
     );
@@ -478,7 +486,6 @@ const ApartmentManagement = () => {
       await setDoc(doc(db, "apartments", "residents"), updatedApartments);
 
       setNewResident("");
-      setShowResidentModal(false);
       showNotification("Sakin başarıyla eklendi!", "success");
     } catch (error) {
       console.error("Sakin eklenirken hata:", error);
@@ -715,19 +722,17 @@ const ApartmentManagement = () => {
   const emptyApartments = totalApartments - occupiedApartments;
   const totalVehicles = Object.values(vehicles).flat().length;
 
-  if (loading || apartmentsLoading || hidroforLoading || vehiclesLoading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center">
-        <div className="text-center">
-          <Loader2 className="h-12 w-12 animate-spin text-indigo-600 mx-auto mb-4" />
-          <p className="text-lg text-gray-600">Veriler yükleniyor...</p>
-        </div>
-      </div>
-    );
-  }
-
+  const years = [...new Set([2025, 2026, 2027, selectedYear, selectedAidatYear, selectedHidroforYear, new Date().getFullYear()])].sort();
+  const sections = [
+    ["overview", "Genel bakış", LayoutDashboard],
+    ["transactions", "Gelir ve giderler", CreditCard],
+    ["aidat", "Aidat takibi", Calendar],
+    ["hidrofor", "Hidrofor", Droplets],
+    ["floorplan", "Kat planı", Building2],
+  ];
+  const waiting = activeTab === "transactions" ? loading : activeTab === "aidat" ? duesState === "loading" || apartmentsLoading : activeTab === "hidrofor" ? hidroforLoading || apartmentsLoading : activeTab === "floorplan" && (apartmentsLoading || vehiclesLoading);
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
+    <div className="residence">
       {/* Yazdırma için genel stil: sadece seçilen bölüm yazdırılır, boş sayfa oluşmaz */}
       <style>{`
   @media print {
@@ -873,7 +878,7 @@ const ApartmentManagement = () => {
                     : "border-blue-500"
             }`}
           >
-            <div className="flex-shrink-0 mr-3">
+            <div className="shrink-0 mr-3">
               {notification.type === "success" && (
                 <CheckCircle className="h-6 w-6 text-green-500" />
               )}
@@ -904,7 +909,7 @@ const ApartmentManagement = () => {
             </div>
             <button
               onClick={() => removeNotification(notification.id)}
-              className="flex-shrink-0 ml-2 text-gray-400 hover:text-gray-600 transition-colors"
+              className="shrink-0 ml-2 text-gray-400 hover:text-gray-600 transition-colors"
             >
               <X className="h-4 w-4" />
             </button>
@@ -912,99 +917,15 @@ const ApartmentManagement = () => {
         ))}
       </div>
 
-      {/* Header */}
-      <header className="bg-white shadow-lg border-b-4 border-indigo-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center py-4">
-            <div className="flex items-center space-x-3">
-              <div className="w-12 h-12 bg-gradient-to-r from-indigo-600 to-purple-600 rounded-lg flex items-center justify-center">
-                <span className="text-white font-bold text-xl">İB</span>
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold text-gray-900">
-                  İdris Bey Apartmanı
-                </h1>
-                <p className="text-sm text-gray-600">
-                  Gelir Gider Takip Sistemi
-                </p>
-              </div>
-            </div>
-
-            <div className="hidden sm:flex items-center space-x-4">
-              <div className="flex items-center space-x-2">
-                <div className="w-3 h-3 bg-green-500 rounded-full animate-pulse"></div>
-                <span className="text-sm text-gray-600">Canlı Veriler</span>
-              </div>
-
-              <button
-                onClick={() => setIsMenuOpen(!isMenuOpen)}
-                className="p-2 rounded-md text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors"
-              >
-                <Menu className="h-6 w-6" />
-              </button>
-            </div>
-
-            <button
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="sm:hidden p-2 rounded-md text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors"
-            >
-              <Menu className="h-6 w-6" />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Tab Navigation */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4">
-        <div className="bg-white rounded-lg shadow-md p-1 inline-flex flex-wrap">
-          <button
-            onClick={() => setActiveTab("transactions")}
-            className={`flex items-center px-4 py-2 rounded-md transition-colors ${
-              activeTab === "transactions"
-                ? "bg-indigo-600 text-white"
-                : "text-gray-600 hover:bg-gray-100"
-            }`}
-          >
-            <CreditCard className="h-4 w-4 mr-2" />
-            Gelir/Gider
-          </button>
-          <button
-            onClick={() => setActiveTab("floorplan")}
-            className={`flex items-center px-4 py-2 rounded-md transition-colors ${
-              activeTab === "floorplan"
-                ? "bg-indigo-600 text-white"
-                : "text-gray-600 hover:bg-gray-100"
-            }`}
-          >
-            <Building2 className="h-4 w-4 mr-2" />
-            Kat Planı
-          </button>
-          <button
-            onClick={() => setActiveTab("aidat")}
-            className={`flex items-center px-4 py-2 rounded-md transition-colors ${
-              activeTab === "aidat"
-                ? "bg-indigo-600 text-white"
-                : "text-gray-600 hover:bg-gray-100"
-            }`}
-          >
-            <DollarSign className="h-4 w-4 mr-2" />
-            Aidat Takibi
-          </button>
-          <button
-            onClick={() => setActiveTab("hidrofor")}
-            className={`flex items-center px-4 py-2 rounded-md transition-colors ${
-              activeTab === "hidrofor"
-                ? "bg-indigo-600 text-white"
-                : "text-gray-600 hover:bg-gray-100"
-            }`}
-          >
-            <Droplets className="h-4 w-4 mr-2" />
-            Hidrofor
-          </button>
-        </div>
-      </div>
+      <header className="site-head print:hidden"><div className="shell topbar">
+        <button className="brand" onClick={() => setActiveTab("overview")}><span className="brand-icon"><Building2 size={24}/></span><span>İdris Bey Apartmanı<small>Apartman yönetimi</small></span></button>
+        <button className="account-button" onClick={() => setIsMenuOpen(true)} aria-expanded={isMenuOpen}><Menu size={18}/> Menü</button>
+      </div></header>
+      <div className="shell print:hidden"><div className="masthead"><div><span className="mast-label">İDRİS BEY APARTMANI</span><h1>{activeTab === "overview" ? "Yönetim paneli" : sections.find(([id]) => id === activeTab)?.[1]}</h1></div><Building2 aria-hidden="true" className="building-mark" strokeWidth={0.75}/></div>
+      <nav className="section-nav" aria-label="Yönetim bölümleri">{sections.map(([id,name,Icon]) => <button key={id} aria-current={activeTab === id ? "page" : undefined} onClick={() => setActiveTab(id)}>{React.createElement(Icon, { size: 17 })}{name}</button>)}</nav></div>
       {/* Sidebar Menu */}
       <div
+        inert={!isMenuOpen}
         className={`fixed inset-y-0 right-0 z-50 w-80 bg-white shadow-xl transform transition-transform duration-300 ${
           isMenuOpen ? "translate-x-0" : "translate-x-full"
         }`}
@@ -1098,7 +1019,7 @@ const ApartmentManagement = () => {
 
       {/* Account Info Modal */}
       {showAccountInfo && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg p-6 w-full max-w-md">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-xl font-semibold text-gray-900 flex items-center">
@@ -1201,7 +1122,7 @@ const ApartmentManagement = () => {
 
       {/* Login Modal */}
       {showLoginForm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg p-6 w-full max-w-md">
             <h2 className="text-xl font-semibold mb-4 text-gray-900">
               Yönetici Girişi
@@ -1270,8 +1191,16 @@ const ApartmentManagement = () => {
       )}
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {activeTab === "transactions" ? (
+      <main className="shell main-area">
+        {activeTab === "overview" ? <Overview transactions={transactions} year={selectedYear} month={selectedMonth}
+          changePeriod={date => { setSelectedYear(date.getFullYear()); setSelectedMonth(date.getMonth()+1); }}
+          eligibleKeys={floorConfig.flatMap((count,i) => Array.from({length: count}, (_,j) => `${i+1}-${j+1}`)).filter(key => key !== YONETICI_APT_KEY)}
+          aidatPayments={aidatPayments} duesAmount={AIDAT_AMOUNT} duesState={duesState}
+          financeState={loading ? "loading" : financeError ? "error" : "ready"}
+          openDues={() => { setSelectedAidatYear(selectedYear); setSelectedAidatMonth(selectedMonth); setActiveTab("aidat"); }}
+          openLedger={() => { setSearchTerm(""); setActiveTab("transactions"); }}/>
+        : (activeTab === "transactions" && financeError) || (activeTab === "aidat" && duesState === "error") ? <p className="paper" role="alert">Veriler alınamadı. Bağlantınızı kontrol edip sayfayı yenileyin.</p>
+        : waiting ? <p className="paper" role="status">Veriler yükleniyor…</p> : activeTab === "transactions" ? (
           <>
             {/* Controls */}
             <div className="bg-white rounded-lg shadow-md p-6 mb-8">
@@ -1307,9 +1236,7 @@ const ApartmentManagement = () => {
                       }
                       className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
-                      <option value={2025}>2025</option>
-                      <option value={2026}>2026</option>
-                      <option value={2027}>2027</option>
+                      {years.map(year => <option key={year} value={year}>{year}</option>)}
                     </select>
                   </div>
                 </div>
@@ -1645,7 +1572,7 @@ const ApartmentManagement = () => {
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4 mb-6">
               <div className="bg-white rounded-lg shadow-md p-3 sm:p-4 border-l-4 border-indigo-500">
                 <div className="flex items-center">
-                  <Building2 className="h-6 w-6 sm:h-8 sm:w-8 text-indigo-500 mr-2 sm:mr-3 flex-shrink-0" />
+                  <Building2 className="h-6 w-6 sm:h-8 sm:w-8 text-indigo-500 mr-2 sm:mr-3 shrink-0" />
                   <div className="min-w-0">
                     <p className="text-xs sm:text-sm text-gray-500 truncate">
                       Toplam Kat
@@ -1658,7 +1585,7 @@ const ApartmentManagement = () => {
               </div>
               <div className="bg-white rounded-lg shadow-md p-3 sm:p-4 border-l-4 border-purple-500">
                 <div className="flex items-center">
-                  <Home className="h-6 w-6 sm:h-8 sm:w-8 text-purple-500 mr-2 sm:mr-3 flex-shrink-0" />
+                  <Home className="h-6 w-6 sm:h-8 sm:w-8 text-purple-500 mr-2 sm:mr-3 shrink-0" />
                   <div className="min-w-0">
                     <p className="text-xs sm:text-sm text-gray-500 truncate">
                       Toplam Daire
@@ -1671,7 +1598,7 @@ const ApartmentManagement = () => {
               </div>
               <div className="bg-white rounded-lg shadow-md p-3 sm:p-4 border-l-4 border-green-500">
                 <div className="flex items-center">
-                  <Users className="h-6 w-6 sm:h-8 sm:w-8 text-green-500 mr-2 sm:mr-3 flex-shrink-0" />
+                  <Users className="h-6 w-6 sm:h-8 sm:w-8 text-green-500 mr-2 sm:mr-3 shrink-0" />
                   <div className="min-w-0">
                     <p className="text-xs sm:text-sm text-gray-500 truncate">
                       Toplam Sakin
@@ -1684,7 +1611,7 @@ const ApartmentManagement = () => {
               </div>
               <div className="bg-white rounded-lg shadow-md p-3 sm:p-4 border-l-4 border-orange-500">
                 <div className="flex items-center">
-                  <Home className="h-6 w-6 sm:h-8 sm:w-8 text-orange-500 mr-2 sm:mr-3 flex-shrink-0" />
+                  <Home className="h-6 w-6 sm:h-8 sm:w-8 text-orange-500 mr-2 sm:mr-3 shrink-0" />
                   <div className="min-w-0">
                     <p className="text-xs sm:text-sm text-gray-500 truncate">
                       Boş Daire
@@ -1697,7 +1624,7 @@ const ApartmentManagement = () => {
               </div>
               <div className="bg-white rounded-lg shadow-md p-3 sm:p-4 border-l-4 border-blue-500">
                 <div className="flex items-center">
-                  <Car className="h-6 w-6 sm:h-8 sm:w-8 text-blue-500 mr-2 sm:mr-3 flex-shrink-0" />
+                  <Car className="h-6 w-6 sm:h-8 sm:w-8 text-blue-500 mr-2 sm:mr-3 shrink-0" />
                   <div className="min-w-0">
                     <p className="text-xs sm:text-sm text-gray-500 truncate">
                       Toplam Araç
@@ -1840,7 +1767,7 @@ const ApartmentManagement = () => {
                                             e.stopPropagation();
                                             handleRemoveResident(aptKey, idx);
                                           }}
-                                          className="text-red-500 hover:text-red-700 opacity-0 group-hover:opacity-100 transition-opacity ml-1 flex-shrink-0"
+                                          className="text-red-500 hover:text-red-700 opacity-0 group-hover:opacity-100 transition-opacity ml-1 shrink-0"
                                         >
                                           <X className="h-3 w-3" />
                                         </button>
@@ -1870,7 +1797,7 @@ const ApartmentManagement = () => {
                                             e.stopPropagation();
                                             handleRemoveVehicle(aptKey, idx);
                                           }}
-                                          className="text-red-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity ml-1 flex-shrink-0"
+                                          className="text-red-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity ml-1 shrink-0"
                                         >
                                           <X className="h-3 w-3" />
                                         </button>
@@ -1899,12 +1826,12 @@ const ApartmentManagement = () => {
             {/* Sakin Listesi */}
             <div className="mt-6 bg-white rounded-lg shadow-md p-4 sm:p-6">
               <h3 className="font-semibold text-gray-700 mb-4 flex items-center">
-                <Users className="h-5 w-5 mr-2 flex-shrink-0" />
+                <Users className="h-5 w-5 mr-2 shrink-0" />
                 Sakin Listesi
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {Object.entries(apartments)
-                  .filter(([_, residents]) => residents.length > 0)
+                  .filter(([, residents]) => residents.length > 0)
                   .sort((a, b) => {
                     const [floorA, aptA] = a[0].split("-").map(Number);
                     const [floorB, aptB] = b[0].split("-").map(Number);
@@ -1940,7 +1867,7 @@ const ApartmentManagement = () => {
             {/* Araç Plakası Listesi */}
             <div className="mt-6 bg-white rounded-lg shadow-md p-4 sm:p-6">
               <h3 className="font-semibold text-gray-700 mb-4 flex items-center">
-                <Car className="h-5 w-5 mr-2 flex-shrink-0" />
+                <Car className="h-5 w-5 mr-2 shrink-0" />
                 Araç Plakaları
                 <span className="ml-2 text-xs font-normal text-gray-500">
                   ({totalVehicles} araç)
@@ -1948,7 +1875,7 @@ const ApartmentManagement = () => {
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {Object.entries(vehicles)
-                  .filter(([_, plates]) => plates && plates.length > 0)
+                  .filter(([, plates]) => plates && plates.length > 0)
                   .sort((a, b) => {
                     const [floorA, aptA] = a[0].split("-").map(Number);
                     const [floorB, aptB] = b[0].split("-").map(Number);
@@ -2051,9 +1978,7 @@ const ApartmentManagement = () => {
                       }
                       className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
-                      <option value={2025}>2025</option>
-                      <option value={2026}>2026</option>
-                      <option value={2027}>2027</option>
+                      {years.map(year => <option key={year} value={year}>{year}</option>)}
                     </select>
                   </div>
                 </div>
@@ -2359,9 +2284,7 @@ const ApartmentManagement = () => {
                     }
                     className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value={2025}>2025</option>
-                    <option value={2026}>2026</option>
-                    <option value={2027}>2027</option>
+                    {years.map(year => <option key={year} value={year}>{year}</option>)}
                   </select>
                 </div>
 
@@ -2659,7 +2582,7 @@ const ApartmentManagement = () => {
       </main>
       {/* Add Transaction Modal */}
       {showAddForm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg p-6 w-full max-w-md">
             <h2 className="text-xl font-semibold mb-4 text-gray-900">
               Yeni İşlem Ekle
@@ -2764,7 +2687,7 @@ const ApartmentManagement = () => {
 
       {/* Edit Transaction Modal */}
       {showEditForm && editingTransaction && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg p-6 w-full max-w-md">
             <h2 className="text-xl font-semibold mb-4 text-gray-900">
               İşlem Düzenle
@@ -2871,7 +2794,7 @@ const ApartmentManagement = () => {
       )}
       {/* Makbuz Modal */}
       {showMakbuzModal && selectedMakbuz && (
-        <div className="makbuz-modal fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+        <div className="makbuz-modal fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-y-auto">
           <div className="bg-white rounded-lg w-full max-w-2xl my-8">
             {/* Modal Header - Always Visible */}
             <div className="flex items-center justify-between p-4 border-b bg-gray-50 sticky top-0 z-10">
@@ -3085,7 +3008,7 @@ const ApartmentManagement = () => {
       {/* Overlay for menu */}
       {isMenuOpen && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-25 z-40"
+          className="fixed inset-0 bg-black/25 z-40"
           onClick={() => setIsMenuOpen(false)}
         />
       )}
